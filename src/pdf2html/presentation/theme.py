@@ -60,6 +60,13 @@ QFrame#panelCard {
     border-radius: 10px;
 }
 
+QFrame#modeBar {
+    background-color: #0c1425;
+    border: 1px solid #1e293b;
+    border-radius: 8px;
+    padding: 2px;
+}
+
 QLabel#sectionTitle {
     font-size: 12px;
     font-weight: 700;
@@ -135,7 +142,7 @@ QPushButton#segmentButton {
     background-color: #17233b;
     border: 1px solid #26354d;
     border-radius: 6px;
-    padding: 5px 10px;
+    padding: 5px 12px;
     font-size: 12px;
 }
 
@@ -145,7 +152,28 @@ QPushButton#segmentButton:checked {
     color: #ffffff;
 }
 
-QComboBox, QLineEdit, QSpinBox {
+QPushButton#modeButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 6px 14px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #94a3b8;
+}
+
+QPushButton#modeButton:hover {
+    color: #e2e8f0;
+    background-color: #17233b;
+}
+
+QPushButton#modeButton:checked {
+    background-color: #2563eb;
+    border-color: #60a5fa;
+    color: #ffffff;
+}
+
+QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {
     background-color: #0f172a;
     color: #e2e8f0;
     border: 1px solid #334155;
@@ -153,7 +181,7 @@ QComboBox, QLineEdit, QSpinBox {
     padding: 6px 8px;
 }
 
-QComboBox:hover, QLineEdit:hover, QSpinBox:hover {
+QComboBox:hover, QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover {
     border-color: #60a5fa;
 }
 
@@ -174,7 +202,7 @@ QListWidget, QTreeWidget, QPlainTextEdit, QTextBrowser {
 
 QListWidget::item {
     border-radius: 6px;
-    padding: 4px;
+    padding: 5px 6px;
     margin: 2px 3px;
 }
 

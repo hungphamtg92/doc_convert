@@ -12,6 +12,10 @@ from .models import (
     ConversionContext,
     ConversionResult,
     DocumentMetadata,
+    HtmlSourceItem,
+    HtmlToPdfOptions,
+    HtmlToPdfResult,
+    HtmlToPdfStrategyMetadata,
     ProcessorMetadata,
     StrategyMetadata,
 )
@@ -35,7 +39,7 @@ class CancellationToken:
 
     def raise_if_cancelled(self) -> None:
         if self._cancelled:
-            raise ConversionCancelledError("Conversion was cancelled by user.")
+            raise ConversionCancelledError("Operation was cancelled by user.")
 
 
 class ConversionCancelledError(Exception):
@@ -59,6 +63,26 @@ class IConversionStrategy(ABC):
         cancel_token: CancellationToken | None = None,
     ) -> ConversionContext:
         """Transform PDF content via reader into populated HTML fragments in context."""
+
+
+class IHtmlToPdfStrategy(ABC):
+    """Strategy Pattern: defines a pluggable HTML-collection-to-single-PDF engine."""
+
+    @property
+    @abstractmethod
+    def metadata(self) -> HtmlToPdfStrategyMetadata:
+        """Return descriptive metadata identifying this HTML->PDF engine."""
+
+    @abstractmethod
+    def compile_to_pdf(
+        self,
+        items: list[HtmlSourceItem],
+        options: HtmlToPdfOptions,
+        output_pdf_path: Path,
+        on_progress: ProgressCallback | None = None,
+        cancel_token: CancellationToken | None = None,
+    ) -> HtmlToPdfResult:
+        """Centralize ordered HTML items and compile them into one output PDF."""
 
 
 class IPostProcessor(ABC):
@@ -144,6 +168,8 @@ class PluginContext(Protocol):
     def register_processor(self, processor: IPostProcessor) -> None: ...
 
     def register_exporter(self, exporter: IExporter) -> None: ...
+
+    def register_html_to_pdf_strategy(self, strategy: IHtmlToPdfStrategy) -> None: ...
 
 
 class IPlugin(ABC):

@@ -11,6 +11,10 @@ from pdf2html.application.plugin_loader import PluginManager
 from pdf2html.application.registry import EngineRegistry
 from pdf2html.application.worker_manager import WorkerManager
 from pdf2html.infrastructure.exporters import FilesystemExporter
+from pdf2html.infrastructure.html_to_pdf import (
+    ChromiumHtmlToPdfStrategy,
+    PyMuPdfStoryHtmlToPdfStrategy,
+)
 from pdf2html.infrastructure.pdf_reader import PyMuPdfReader
 from pdf2html.infrastructure.processors import (
     HtmlMinifierProcessor,
@@ -46,18 +50,18 @@ def create_container(
     registry = EngineRegistry()
     reader = PyMuPdfReader(max_cached_pages=48)
 
-    # Register built-in Conversion Strategies (Strategy Pattern)
     registry.register_strategy(SemanticHtmlStrategy())
     registry.register_strategy(ExactLayoutHtmlStrategy())
     registry.register_strategy(RawTextHtmlStrategy())
 
-    # Register built-in Post-Processors (Chain of Responsibility)
+    registry.register_html_to_pdf_strategy(ChromiumHtmlToPdfStrategy())
+    registry.register_html_to_pdf_strategy(PyMuPdfStoryHtmlToPdfStrategy())
+
     registry.register_processor(TocGeneratorProcessor())
     registry.register_processor(ImageOptimizerProcessor())
     registry.register_processor(ThemeInjectorProcessor())
     registry.register_processor(HtmlMinifierProcessor())
 
-    # Register built-in Exporters
     registry.register_exporter(FilesystemExporter())
 
     pipeline = ConversionPipeline(registry=registry, reader=reader)

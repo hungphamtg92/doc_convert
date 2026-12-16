@@ -1,4 +1,4 @@
-"""Pdf2Html Studio — High-performance, extensible PDF-to-HTML GUI converter."""
+"""Pdf2Html Studio — Bidirectional, high-performance PDF <-> HTML GUI suite."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 __app_name__ = "Pdf2Html Studio"

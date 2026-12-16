@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 
 from .models import (
     ConversionJob,
     ConversionResult,
     DocumentMetadata,
+    HtmlToPdfResult,
     PluginDescriptor,
 )
 
@@ -48,7 +50,7 @@ class JobStartedEvent(DomainEvent):
 @dataclass(frozen=True, slots=True)
 class JobProgressEvent(DomainEvent):
     job_id: str
-    progress: float  # 0.0 .. 1.0
+    progress: float
     message: str = ""
 
 
@@ -72,3 +74,36 @@ class JobCancelledEvent(DomainEvent):
 @dataclass(frozen=True, slots=True)
 class PluginLoadedEvent(DomainEvent):
     descriptor: PluginDescriptor
+
+
+# ── HTML Folder -> Ordered PDF Domain Events ──────────────────────────────────
+
+
+@dataclass(frozen=True, slots=True)
+class HtmlToPdfStartedEvent(DomainEvent):
+    file_count: int
+    output_path: Path
+    strategy_key: str
+
+
+@dataclass(frozen=True, slots=True)
+class HtmlToPdfProgressEvent(DomainEvent):
+    progress: float
+    current_index: int
+    total_files: int
+    message: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class HtmlToPdfCompletedEvent(DomainEvent):
+    result: HtmlToPdfResult
+
+
+@dataclass(frozen=True, slots=True)
+class HtmlToPdfFailedEvent(DomainEvent):
+    error: str
+
+
+@dataclass(frozen=True, slots=True)
+class HtmlToPdfCancelledEvent(DomainEvent):
+    pass

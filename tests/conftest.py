@@ -1,4 +1,4 @@
-"""Pytest fixtures creating real synthetic multi-page PDF documents via PyMuPDF."""
+"""Pytest fixtures creating real synthetic PDFs and an ordered HTML folder."""
 
 from __future__ import annotations
 
@@ -17,8 +17,6 @@ if str(SRC_DIR) not in sys.path:
 
 
 def _make_tiny_png(width: int = 8, height: int = 8) -> bytes:
-    """Create a valid minimal RGB PNG image in pure Python."""
-
     def chunk(chunk_type: bytes, data: bytes) -> bytes:
         crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
         return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
@@ -35,7 +33,6 @@ def _make_tiny_png(width: int = 8, height: int = 8) -> bytes:
 
 @pytest.fixture()
 def sample_pdf(tmp_path: Path) -> Path:
-    """Generate a rich 2-page PDF with headings, paragraphs, bullets, and an image."""
     pdf_path = tmp_path / "architecture_guide.pdf"
     doc = pymupdf.open()
     doc.set_metadata(
@@ -69,3 +66,36 @@ def sample_pdf(tmp_path: Path) -> Path:
     doc.save(str(pdf_path))
     doc.close()
     return pdf_path
+
+
+@pytest.fixture()
+def sample_html_folder(tmp_path: Path) -> Path:
+    root = tmp_path / "book_html"
+    root.mkdir()
+    (root / "logo.png").write_bytes(_make_tiny_png(12, 12))
+
+    (root / "chapter10.html").write_text(
+        "<!DOCTYPE html><html><head><title>Chapter 10: Conclusion</title></head>"
+        "<body><h1>Chapter 10 Final Summary</h1><p>Tenth chapter body text.</p></body></html>",
+        encoding="utf-8",
+    )
+    (root / "chapter1.html").write_text(
+        "<!DOCTYPE html><html><head><title>Chapter 1: Introduction</title></head>"
+        "<body><h1>Chapter 1 Intro</h1><p>First chapter content.</p>"
+        '<img src="logo.png" alt="Logo"></body></html>',
+        encoding="utf-8",
+    )
+    (root / "chapter2.html").write_text(
+        "<!DOCTYPE html><html><head><title>Chapter 2: Architecture</title></head>"
+        "<body><h1>Chapter 2 Architecture</h1><p>Second chapter content.</p></body></html>",
+        encoding="utf-8",
+    )
+
+    sub = root / "z_appendix"
+    sub.mkdir()
+    (sub / "appendix1.htm").write_text(
+        "<!DOCTYPE html><html><head><title>Appendix A</title></head>"
+        "<body><h1>Appendix Details</h1><p>Subfolder appendix content.</p></body></html>",
+        encoding="utf-8",
+    )
+    return root

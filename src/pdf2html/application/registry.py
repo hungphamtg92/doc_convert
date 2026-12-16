@@ -8,6 +8,7 @@ from typing import Generic, TypeVar
 from pdf2html.domain.interfaces import (
     IConversionStrategy,
     IExporter,
+    IHtmlToPdfStrategy,
     IPostProcessor,
 )
 
@@ -57,7 +58,7 @@ class ComponentRegistry(Generic[T]):
 
 
 class EngineRegistry:
-    """Facade grouping Strategy, PostProcessor, and Exporter registries."""
+    """Facade grouping Strategy, PostProcessor, Exporter, and HTML->PDF registries."""
 
     def __init__(self) -> None:
         self.strategies: ComponentRegistry[IConversionStrategy] = ComponentRegistry(
@@ -67,6 +68,9 @@ class EngineRegistry:
             "PostProcessor"
         )
         self.exporters: ComponentRegistry[IExporter] = ComponentRegistry("Exporter")
+        self.html_to_pdf_strategies: ComponentRegistry[IHtmlToPdfStrategy] = (
+            ComponentRegistry("HtmlToPdfStrategy")
+        )
 
     def register_strategy(self, strategy: IConversionStrategy) -> None:
         self.strategies.register(strategy.metadata.key, strategy)
@@ -76,6 +80,9 @@ class EngineRegistry:
 
     def register_exporter(self, exporter: IExporter) -> None:
         self.exporters.register(exporter.key, exporter)
+
+    def register_html_to_pdf_strategy(self, strategy: IHtmlToPdfStrategy) -> None:
+        self.html_to_pdf_strategies.register(strategy.metadata.key, strategy)
 
     def ordered_processors(self) -> list[IPostProcessor]:
         """Return all registered processors sorted by their default execution order."""

@@ -33,7 +33,7 @@ class PluginManagerDialog(QDialog):
         super().__init__(parent)
         self._vm = viewmodel
         self.setWindowTitle("Plugin Manager — Unlimited Extensibility")
-        self.resize(760, 440)
+        self.resize(780, 440)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
@@ -41,8 +41,8 @@ class PluginManagerDialog(QDialog):
 
         intro = QLabel(
             "Drop any Python file implementing <b>IPlugin</b> into the plugins folder "
-            "to add custom Conversion Strategies, Post-Processors, or Exporters "
-            "without modifying core code."
+            "to add custom PDF→HTML Strategies, HTML→PDF Engines, Post-Processors, or "
+            "Exporters without modifying core code."
         )
         intro.setWordWrap(True)
         intro.setObjectName("mutedLabel")
@@ -87,7 +87,9 @@ class PluginManagerDialog(QDialog):
         for desc in self._vm.plugin_manager.descriptors:
             comps: list[str] = []
             if desc.strategies:
-                comps.append("Strategies: " + ", ".join(desc.strategies))
+                comps.append("PDF→HTML: " + ", ".join(desc.strategies))
+            if desc.html_to_pdf_strategies:
+                comps.append("HTML→PDF: " + ", ".join(desc.html_to_pdf_strategies))
             if desc.processors:
                 comps.append("Processors: " + ", ".join(desc.processors))
             if desc.exporters:
@@ -113,7 +115,9 @@ class PluginManagerDialog(QDialog):
             return
         dirs = self._vm.plugin_manager.plugin_dirs
         if not dirs:
-            QMessageBox.warning(self, "No Plugin Directory", "No plugin directory configured.")
+            QMessageBox.warning(
+                self, "No Plugin Directory", "No plugin directory configured."
+            )
             return
         target_dir = dirs[0]
         target_dir.mkdir(parents=True, exist_ok=True)

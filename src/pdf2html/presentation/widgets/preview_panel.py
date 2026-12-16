@@ -28,8 +28,6 @@ from PySide6.QtWidgets import (
 
 from pdf2html.domain.models import ConversionJob, ConversionResult
 
-# Use QtWebEngineView for full Chromium HTML5/CSS3 rendering when available
-# and not running in offscreen headless mode (avoids GPU crashes in CI tests).
 _IS_OFFSCREEN = os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen"
 try:
     if not _IS_OFFSCREEN:
@@ -46,8 +44,8 @@ except Exception:
 _MAX_INLINE_SOURCE_CHARS = 250_000
 
 
-class _HtmlRenderSurface(QWidget):
-    """Adapter widget wrapping QWebEngineView (Chromium) with QTextBrowser fallback."""
+class HtmlRenderSurface(QWidget):
+    """Reusable adapter widget wrapping QWebEngineView (Chromium) with QTextBrowser fallback."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -91,12 +89,22 @@ class _HtmlRenderSurface(QWidget):
         else:
             self._view.setHtml(html_content)
 
+    def load_file(self, html_file: Path) -> None:
+        if self._uses_webengine:
+            self._view.load(QUrl.fromLocalFile(str(html_file.resolve())))
+        else:
+            try:
+                content = html_file.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                content = f"<p>Could not read file: {exc}</p>"
+            self._view.setHtml(content)
+
     def show_placeholder(self, message: str) -> None:
         placeholder_html = (
             "<!DOCTYPE html><html><body style='margin:0;height:100vh;display:flex;"
             "align-items:center;justify-content:center;background:#0c1425;"
             "color:#94a3b8;font-family:Segoe UI,sans-serif;'>"
-            f"<div style='text-align:center;max-width:420px;padding:24px;'>"
+            f"<div style='text-align:center;max-width:440px;padding:24px;'>"
             f"<h2 style='color:#e2e8f0;margin-bottom:8px;'>Pdf2Html Studio</h2>"
             f"<p style='line-height:1.6;'>{message}</p></div></body></html>"
         )
@@ -106,7 +114,7 @@ class _HtmlRenderSurface(QWidget):
 class LivePreviewPanel(QFrame):
     """Center workspace: Live HTML5 Preview, Split PDF vs HTML, and Source Inspector."""
 
-    pdf_page_requested = Signal(str, int, float)  # job_id, 0-based page_index, zoom
+    pdf_page_requested = Signal(str, int, float)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -122,7 +130,6 @@ class LivePreviewPanel(QFrame):
         root.setContentsMargins(12, 12, 12, 12)
         root.setSpacing(10)
 
-        # ── Header bar with responsive viewport switcher & browser launch ─────
         header = QHBoxLayout()
         title = QLabel("LIVE PREVIEW & INSPECTOR")
         title.setObjectName("sectionTitle")
@@ -147,7 +154,6 @@ class LivePreviewPanel(QFrame):
         header.addWidget(self._open_browser_btn)
         root.addLayout(header)
 
-        # ── Inspector Metrics Bar ─────────────────────────────────────────────
         metrics_row = QHBoxLayout()
         metrics_row.setSpacing(6)
         self._pill_strategy = QLabel("Engine: —")
@@ -169,18 +175,15 @@ class LivePreviewPanel(QFrame):
         metrics_row.addStretch()
         root.addLayout(metrics_row)
 
-        # ── Tabbed Views ──────────────────────────────────────────────────────
         self._tabs = QTabWidget()
         self._tabs.currentChanged.connect(self._on_tab_changed)
 
-        # Tab 1: Full Live HTML Preview
-        self._live_surface = _HtmlRenderSurface()
+        self._live_surface = HtmlRenderSurface()
         self._live_surface.show_placeholder(
             "Drag & drop PDF files on the left panel to see an instant, live HTML5 preview."
         )
         self._tabs.addTab(self._live_surface, "Live HTML Preview")
 
-        # Tab 2: Split Original PDF vs. Converted HTML
         split_container = QWidget()
         split_layout = QVBoxLayout(split_container)
         split_layout.setContentsMargins(6, 6, 6, 6)
@@ -205,7 +208,9 @@ class LivePreviewPanel(QFrame):
         for pct, z in (("75%", 1.0), ("100%", 1.35), ("125%", 1.7), ("150%", 2.1)):
             self._zoom_combo.addItem(pct, z)
         self._zoom_combo.setCurrentIndex(1)
-        self._zoom_combo.currentIndexChanged.connect(lambda _: self._request_current_pdf_page())
+        self._zoom_combo.currentIndexChanged.connect(
+            lambda _: self._request_current_pdf_page()
+        )
         pdf_controls.addWidget(self._zoom_combo)
         pdf_controls.addStretch()
         split_layout.addLayout(pdf_controls)
@@ -214,20 +219,21 @@ class LivePreviewPanel(QFrame):
         self._pdf_scroll = QScrollArea()
         self._pdf_scroll.setWidgetResizable(True)
         self._pdf_scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._pdf_image_label = QLabel("Select a PDF to compare original pages side-by-side.")
+        self._pdf_image_label = QLabel(
+            "Select a PDF to compare original pages side-by-side."
+        )
         self._pdf_image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._pdf_image_label.setStyleSheet("padding: 16px; color: #94a3b8;")
         self._pdf_scroll.setWidget(self._pdf_image_label)
         splitter.addWidget(self._pdf_scroll)
 
-        self._split_html_surface = _HtmlRenderSurface()
+        self._split_html_surface = HtmlRenderSurface()
         self._split_html_surface.show_placeholder("Converted HTML appears here.")
         splitter.addWidget(self._split_html_surface)
         splitter.setSizes([450, 450])
         split_layout.addWidget(splitter, 1)
         self._tabs.addTab(split_container, "Split PDF vs. HTML")
 
-        # Tab 3: HTML Source & Pipeline Inspector
         source_container = QWidget()
         source_layout = QVBoxLayout(source_container)
         source_layout.setContentsMargins(8, 8, 8, 8)
@@ -259,8 +265,6 @@ class LivePreviewPanel(QFrame):
 
         root.addWidget(self._tabs, 1)
 
-    # ── Public API ────────────────────────────────────────────────────────────
-
     def set_job(self, job: ConversionJob | None) -> None:
         self._current_job = job
         self._current_pdf_page = 0
@@ -284,16 +288,16 @@ class LivePreviewPanel(QFrame):
         if job.result is not None:
             self.display_result(job.result)
         else:
-            self._live_surface.show_placeholder(
-                f"Converting <b>{job.filename}</b>..."
-            )
+            self._live_surface.show_placeholder(f"Converting <b>{job.filename}</b>...")
 
     def display_result(self, result: ConversionResult) -> None:
         self._current_result = result
         self._full_source_loaded = False
         self._open_browser_btn.setEnabled(True)
 
-        base_dir = result.output_path.parent if result.output_path else result.source_path.parent
+        base_dir = (
+            result.output_path.parent if result.output_path else result.source_path.parent
+        )
         self._live_surface.set_html(result.html_content, base_dir=base_dir)
         self._split_html_surface.set_html(result.html_content, base_dir=base_dir)
 
@@ -305,10 +309,11 @@ class LivePreviewPanel(QFrame):
         self._pill_images.setText(f"Images: {stats.image_count}")
         self._pill_size.setText(f"HTML: {stats.html_size_bytes / 1024:.1f} KB")
 
-        procs = " → ".join(stats.processors_applied) if stats.processors_applied else "None"
+        procs = (
+            " → ".join(stats.processors_applied) if stats.processors_applied else "None"
+        )
         self._pipeline_summary.setText(f"Pipeline: {stats.strategy_used} → {procs}")
 
-        # Keep UI smooth on giant base64 HTML files by guarding editor length
         if len(result.html_content) > _MAX_INLINE_SOURCE_CHARS:
             truncated = (
                 result.html_content[:_MAX_INLINE_SOURCE_CHARS]
@@ -335,8 +340,6 @@ class LivePreviewPanel(QFrame):
         if pixmap.loadFromData(png_bytes, "PNG"):
             self._pdf_image_label.setPixmap(pixmap)
             self._pdf_image_label.adjustSize()
-
-    # ── Internal Handlers ─────────────────────────────────────────────────────
 
     def _on_viewport_clicked(self) -> None:
         btn = self.sender()

@@ -10,6 +10,11 @@ import threading
 import time
 
 from pdf2html.domain.events import (
+    HtmlToPdfCancelledEvent,
+    HtmlToPdfCompletedEvent,
+    HtmlToPdfFailedEvent,
+    HtmlToPdfProgressEvent,
+    HtmlToPdfStartedEvent,
     JobCancelledEvent,
     JobCompletedEvent,
     JobFailedEvent,
@@ -23,13 +28,19 @@ from pdf2html.domain.interfaces import (
     IEventBus,
     IPdfReader,
 )
-from pdf2html.domain.models import ConversionOptions, ConversionResult
+from pdf2html.domain.models import (
+    ConversionOptions,
+    ConversionResult,
+    HtmlSourceItem,
+    HtmlToPdfOptions,
+    HtmlToPdfResult,
+)
 from .pipeline import ConversionPipeline
 from .registry import EngineRegistry
 
 
 class WorkerManager:
-    """Runs PDF metadata parsing, conversions, and page previews off the UI thread."""
+    """Runs PDF metadata parsing, PDF->HTML, HTML->PDF, and page rendering off-thread."""
 
     def __init__(
         self,
@@ -56,14 +67,13 @@ class WorkerManager:
         self._lock = threading.RLock()
         self._tokens: dict[str, CancellationToken] = {}
         self._futures: dict[str, Future[ConversionResult | None]] = {}
+        self._html_to_pdf_token: CancellationToken | None = None
 
     @property
     def max_workers(self) -> int:
         return self._max_workers
 
     def load_metadata_async(self, job_id: str, pdf_path: Path) -> Future[None]:
-        """Extract PDF metadata in the background and publish JobMetadataLoadedEvent."""
-
         def _task() -> None:
             try:
                 metadata = self._reader.get_metadata(pdf_path)
@@ -84,8 +94,6 @@ class WorkerManager:
         zoom: float,
         callback: Callable[[bytes | None, str | None], None],
     ) -> Future[None]:
-        """Render a single PDF page to PNG bytes off the UI thread."""
-
         def _task() -> None:
             try:
                 png_bytes = self._reader.render_page_png(
@@ -104,7 +112,6 @@ class WorkerManager:
         options: ConversionOptions,
         auto_export: bool = False,
     ) -> Future[ConversionResult | None]:
-        """Queue a PDF conversion job with throttled progress and cooperative cancellation."""
         options_snapshot = options.clone()
         token = CancellationToken()
         with self._lock:
@@ -133,7 +140,9 @@ class WorkerManager:
 
             if is_active_token():
                 self._event_bus.publish(
-                    JobStartedEvent(job_id=job_id, strategy_key=options_snapshot.strategy_key)
+                    JobStartedEvent(
+                        job_id=job_id, strategy_key=options_snapshot.strategy_key
+                    )
                 )
             try:
                 result = self._pipeline.execute(
@@ -144,7 +153,9 @@ class WorkerManager:
                     cancel_token=token,
                 )
                 if auto_export and options_snapshot.output_dir is not None:
-                    exporter = self._registry.exporters.get(options_snapshot.exporter_key)
+                    exporter = self._registry.exporters.get(
+                        options_snapshot.exporter_key
+                    )
                     out_file = options_snapshot.output_dir / f"{source_path.stem}.html"
                     result.output_path = exporter.export(result, out_file)
 
@@ -172,6 +183,85 @@ class WorkerManager:
             self._futures[job_id] = future
         return future
 
+    def submit_html_to_pdf(
+        self,
+        items: list[HtmlSourceItem],
+        options: HtmlToPdfOptions,
+        output_pdf_path: Path,
+    ) -> Future[HtmlToPdfResult | None]:
+        """Compile ordered HTML files into a single PDF off the UI thread."""
+        options_snapshot = options.clone()
+        active_items = [it for it in items if it.included]
+        token = CancellationToken()
+        with self._lock:
+            if self._html_to_pdf_token is not None:
+                self._html_to_pdf_token.cancel()
+            self._html_to_pdf_token = token
+
+        def _task() -> HtmlToPdfResult | None:
+            total = len(active_items)
+
+            def is_current() -> bool:
+                with self._lock:
+                    return self._html_to_pdf_token is token
+
+            def on_progress(fraction: float, msg: str) -> None:
+                if not is_current():
+                    return
+                idx = min(total, max(0, int(round(fraction * total))))
+                self._event_bus.publish(
+                    HtmlToPdfProgressEvent(
+                        progress=max(0.0, min(1.0, fraction)),
+                        current_index=idx,
+                        total_files=total,
+                        message=msg,
+                    )
+                )
+
+            if is_current():
+                self._event_bus.publish(
+                    HtmlToPdfStartedEvent(
+                        file_count=total,
+                        output_path=output_pdf_path,
+                        strategy_key=options_snapshot.strategy_key,
+                    )
+                )
+            try:
+                strategy = self._registry.html_to_pdf_strategies.get(
+                    options_snapshot.strategy_key
+                )
+                result = strategy.compile_to_pdf(
+                    items=active_items,
+                    options=options_snapshot,
+                    output_pdf_path=output_pdf_path,
+                    on_progress=on_progress,
+                    cancel_token=token,
+                )
+                if is_current():
+                    self._event_bus.publish(HtmlToPdfCompletedEvent(result=result))
+                return result
+            except ConversionCancelledError:
+                if is_current():
+                    self._event_bus.publish(HtmlToPdfCancelledEvent())
+                return None
+            except Exception as exc:
+                if is_current():
+                    self._event_bus.publish(HtmlToPdfFailedEvent(error=str(exc)))
+                return None
+            finally:
+                with self._lock:
+                    if self._html_to_pdf_token is token:
+                        self._html_to_pdf_token = None
+
+        return self._executor.submit(_task)
+
+    def cancel_html_to_pdf(self) -> bool:
+        with self._lock:
+            if self._html_to_pdf_token is not None:
+                self._html_to_pdf_token.cancel()
+                return True
+        return False
+
     def cancel_job(self, job_id: str) -> bool:
         with self._lock:
             token = self._tokens.get(job_id)
@@ -184,6 +274,8 @@ class WorkerManager:
         with self._lock:
             for token in self._tokens.values():
                 token.cancel()
+            if self._html_to_pdf_token is not None:
+                self._html_to_pdf_token.cancel()
 
     def shutdown(self, wait: bool = False) -> None:
         self.cancel_all()

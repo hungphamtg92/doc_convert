@@ -13,6 +13,7 @@ from pdf2html.domain.interfaces import (
     IConversionStrategy,
     IEventBus,
     IExporter,
+    IHtmlToPdfStrategy,
     IPlugin,
     IPostProcessor,
 )
@@ -30,6 +31,7 @@ class _TrackedPluginContext:
         self.strategies: list[str] = []
         self.processors: list[str] = []
         self.exporters: list[str] = []
+        self.html_to_pdf_strategies: list[str] = []
 
     def register_strategy(self, strategy: IConversionStrategy) -> None:
         self._registry.register_strategy(strategy)
@@ -42,6 +44,10 @@ class _TrackedPluginContext:
     def register_exporter(self, exporter: IExporter) -> None:
         self._registry.register_exporter(exporter)
         self.exporters.append(exporter.key)
+
+    def register_html_to_pdf_strategy(self, strategy: IHtmlToPdfStrategy) -> None:
+        self._registry.register_html_to_pdf_strategy(strategy)
+        self.html_to_pdf_strategies.append(strategy.metadata.key)
 
 
 class PluginManager:
@@ -67,7 +73,6 @@ class PluginManager:
             self._plugin_dirs.append(resolved)
 
     def load_all(self) -> list[PluginDescriptor]:
-        """Discover and load all *.py plugins in configured plugin directories."""
         loaded: list[PluginDescriptor] = []
         for directory in self._plugin_dirs:
             if not directory.exists() or not directory.is_dir():
@@ -79,7 +84,6 @@ class PluginManager:
         return loaded
 
     def load_file(self, file_path: Path) -> list[PluginDescriptor]:
-        """Dynamically import a Python file and register all IPlugin subclasses."""
         results: list[PluginDescriptor] = []
         module_name = f"pdf2html_user_plugin_{file_path.stem}_{abs(hash(str(file_path)))}"
         try:
@@ -112,11 +116,17 @@ class PluginManager:
                     strategies=tuple(tracked.strategies),
                     processors=tuple(tracked.processors),
                     exporters=tuple(tracked.exporters),
+                    html_to_pdf_strategies=tuple(tracked.html_to_pdf_strategies),
                 )
                 self._descriptors[descriptor.plugin_id] = descriptor
                 self._event_bus.publish(PluginLoadedEvent(descriptor=descriptor))
                 results.append(descriptor)
-                logger.info("Loaded plugin '%s' v%s from %s", descriptor.name, descriptor.version, file_path.name)
+                logger.info(
+                    "Loaded plugin '%s' v%s from %s",
+                    descriptor.name,
+                    descriptor.version,
+                    file_path.name,
+                )
         except Exception as exc:
             logger.exception("Failed loading plugin %s", file_path)
             err_descriptor = PluginDescriptor(
